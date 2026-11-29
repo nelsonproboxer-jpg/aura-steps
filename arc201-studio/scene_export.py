@@ -409,6 +409,20 @@ def unit_interior(i=M.TYPICAL_UNIT):
     # art on party wall above sofa + plant by window
     ubx(i, M.IL, 1.60, z(1.25), M.IL + 0.03, 2.40, z(1.85), "art")
     plant(*U(i, 2.25, 0.45), F, 1.3)
+    # bathroom fittings (wet room)
+    wu, wv = sp.wc
+    ubx(i, wu - 0.18, wv - 0.24, z(0.40), wu, wv + 0.24, z(0.85), "ceramic")
+    ubx(i, wu - 0.62, wv - 0.18, z(0.0), wu - 0.18, wv + 0.18, z(0.40), "ceramic")
+    ubx(i, wu - 0.60, wv - 0.19, z(0.40), wu - 0.16, wv + 0.19, z(0.43), "black")
+    bu, bv = sp.basin
+    ubx(i, bu, bv - 0.25, z(0.78), bu + 0.42, bv + 0.25, z(0.88), "ceramic")
+    ubx(i, bu, bv - 0.30, z(1.10), bu + 0.02, bv + 0.30, z(1.70), "mirror")
+    ubx(i, M.BATH_U0, sp.shower_v - 0.005, z(0.0), M.BATH_U0 + 0.9, sp.shower_v + 0.005, z(2.0), "glass")
+    ubx(i, M.BATH_U0, M.IB - 0.012, z(0.0), M.IR, M.IB, z(2.1), "tile_wall")
+    ubx(i, M.IR - 0.012, sp.shower_v, z(0.0), M.IR, M.IB, z(2.1), "tile_wall")
+    sx_, sy_ = U(i, M.IR - 0.35, M.IB - 0.30)
+    cyl(sx_, sy_, z(2.0), z(2.03), 0.09, "steel", 16)
+    ubx(i, M.BATH_U0 + 0.1, M.IB - 0.12, z(0.0), M.IR - 0.1, M.IB - 0.06, z(0.005), "steel_dark")
     # storage deck items above bath
     for k, (a, b) in enumerate(((2.65, 3.3), (3.4, 4.0))):
         ubx(i, a, sp.bath_v0 + 0.3, F + M.BATH_CEIL + 0.04, b, sp.bath_v0 + 0.9,
@@ -544,6 +558,12 @@ def build(path="render/scene.json"):
     views["common"]["exposure"] = 1.3
     views["veranda"]["exposure"] = 0.95
     views["veranda"]["ao"] = False
+    views["courtyard"] = dict(eye=[20.2, 9.9, 1.60], target=[5.0, 12.4, 1.6], fov=76,
+                              sun=sun(SO.SOLSTICE_DEC, 9.5), exposure=1.0, ao=False)
+    views["cutaway"] = dict(ortho=True, dir=[202, 47], center=[M.GRID_X[2] + 2.1, 17.6, 1.3], size=12.8,
+                            clip=[M.GRID_X[2] - 0.12, M.PLINTH_Y0 - 0.9, M.GRID_X[3] + 0.12, M.BAR_Y1 + 0.7, F + 2.30],
+                            bg="#ffffff", sun=sun(SO.SOLSTICE_DEC, 13.0), exposure=1.15, ao=False,
+                            shadow_size=14)
     json.dump(dict(objects=OUT, views=views), open(path, "w"))
     return len(OUT)
 

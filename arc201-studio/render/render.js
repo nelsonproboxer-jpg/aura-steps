@@ -13,7 +13,7 @@ const srv = http.createServer((req, res) => {
   const b = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
   const pg = await b.newPage({viewport:{width:+w, height:+h}});
   pg.on('console', m => { if (m.type()==='error') console.log('console:', m.text()); });
-  pg.on('pageerror', e => console.log('pageerror:', e.message));
+  pg.on('pageerror', e => { console.log('pageerror:', e.message); process.exit(2); });
   const t0 = Date.now();
   await pg.goto(`http://localhost:${port}/index.html?view=${view}&w=${w}&h=${h}${extra?'&'+extra:''}`);
   await pg.waitForFunction(() => window.__done === true, null, {timeout: 900000});
