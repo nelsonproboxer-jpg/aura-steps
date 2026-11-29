@@ -29,18 +29,10 @@ def base(v, road_d=4.0):
     return G.site_base(v, ghost=True, road=False, labels=False)
 
 
-def boundary_trees(v, which=("W", "S", "N", "E"), r=1.15):
-    pts = []
-    if "W" in which:
-        pts += [(0.95, y) for y in (8.0, 12.2, 16.4, 20.6)]
-    if "N" in which:
-        pts += [(x, 24.0) for x in (4.5, 10.5, 16.5, 22.5)]
-    if "S" in which:
-        pts += [(x, 0.9) for x in (1.4, 5.2, 9.0, 12.2)]
-    if "E" in which:
-        pts += [(29.35, y) for y in (13.5, 17.5, 21.5)]
-    for k, (x, y) in enumerate(pts):
-        v.tree(x, y, r, seed=k + 3)
+def boundary_trees(v, which=None, r=None):
+    """Same trees as the site plan (model.TREES) so every drawing agrees."""
+    for k, (x, y, rr) in enumerate(M.TREES):
+        v.tree(x, y, rr, seed=k + 3)
 
 
 # ------------------------------------------------------------- PANEL 1 ----

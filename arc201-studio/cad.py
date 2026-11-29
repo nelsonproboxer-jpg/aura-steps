@@ -376,7 +376,7 @@ class View:
                 s.line(xx - tick * 0.7, Y - tick * 0.7, xx + tick * 0.7, Y + tick * 0.7, "m")
             for i in range(len(pts) - 1):
                 v = (pts[i + 1] - pts[i]) * 1000
-                t = labels[i] if labels else (fmt(v) if fmt else f"{round(v):d}")
+                t = labels[i] if labels else (fmt(v) if fmt else f"{int(math.floor(v + 0.5 + 1e-6)):d}")
                 mid = (X[i] + X[i + 1]) / 2
                 span = X[i + 1] - X[i]
                 tw = s.tw(t, size)
@@ -398,7 +398,7 @@ class View:
                 s.line(X - tick * 0.7, yy - tick * 0.7, X + tick * 0.7, yy + tick * 0.7, "m")
             for i in range(len(pts) - 1):
                 v = (pts[i + 1] - pts[i]) * 1000
-                t = labels[i] if labels else (fmt(v) if fmt else f"{round(v):d}")
+                t = labels[i] if labels else (fmt(v) if fmt else f"{int(math.floor(v + 0.5 + 1e-6)):d}")
                 mid = (Yv[i] + Yv[i + 1]) / 2
                 span = Yv[i + 1] - Yv[i]
                 tw = s.tw(t, size)

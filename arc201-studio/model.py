@@ -77,7 +77,7 @@ BAYS = [  # x0, y0, x1, y1, label
     (24.00, 4.40, 29.00, 6.90, "P2"),
     (24.00, 6.90, 29.00, 10.50, "P3"),   # accessible: 2.4 bay + 1.2 transfer
 ]
-REFUSE = (24.50, 0.20, 28.50, 1.70)
+REFUSE = (24.50, 0.45, 28.50, 1.75)     # clear of the sliding-gate track
 BIKES = (15.40, 3.60, 17.80, 5.40)
 
 # ramp: 1:12, 450 rise -> 5.4 m, parallel to veranda edge, bottom at east
@@ -200,7 +200,7 @@ def areas():
 def existing_level(y):
     """Existing ground falls gently north -> south towards the road drain."""
     return -0.10 + 0.50 * (y / SITE_D)        # +0.40 at north boundary, -0.10 at road
-TANK = (1.15, 4.20, 1.00)       # rainwater tank centre x, y, radius (10 000 L) beside laundry
+TANK = (1.25, 4.20, 0.95)       # rainwater tank centre x, y, radius (10 000 L) beside laundry
 SOAKAWAY = (28.85, 23.70, 0.75) # soakaway pit (overflow), NE corner
 
 # section cut lines (global) - shared by plans and section sheets
@@ -209,6 +209,98 @@ SEC_B_Y = 20.600      # B-B : east-west through all units (bathrooms + sleeping 
 
 # courtyard pergola: x, y, w, d
 PERGOLA = (5.40, 8.40, 4.20, 2.70)
+
+# ----------------------------------------------------- PER-UNIT VARIANTS ---
+@dataclass
+class UnitSpec:
+    accessible: bool
+    bath_v0: float          # bath clear south face (local v)
+    part_v: tuple           # bath south partition (local v range)
+    shower_v: float         # start of level-access shower zone
+    wc: tuple               # WC pan centre on the wall (u, v)
+    basin: tuple            # basin wall position (u, v)
+    bed_w: float
+    d2: tuple               # bathroom sliding-door opening (u0, u1)
+
+
+def unit_spec(i):
+    """Unit 6 is the accessible variant: longer bathroom (1500 turning circle,
+    WC near the door with grab rails, 900 slider), 1200 bed for transfer space."""
+    if i == ACCESSIBLE_UNIT:
+        bv0 = IB - 2.700
+        return UnitSpec(True, bv0, (bv0 - T_INT, bv0), IB - 0.900, (IR, bv0 + 0.320),
+                        (BATH_U0, 6.000), 1.200, (3.0875, 3.9875))
+    return UnitSpec(False, BATH_V0, PART_V, BATH_SHOWER_V, WC, BASIN, 1.350, (3.1375, 3.9375))
+
+
+def unit_openings(i):
+    sp = unit_spec(i)
+    out = []
+    for op in UNIT_OPENINGS:
+        if op.tag == "D2":
+            op = Opening("D2", "bathS", sp.d2[0], sp.d2[1], 0.0, DOOR_H, "slide")
+        out.append(op)
+    return out
+
+
+# ------------------------------------------------- PAVILION / SECURITY -----
+# rectangles are (x0, y0, x1, y1) in site coordinates, openings are
+# (wall-line, axis, a0, a1, sill, head, kind, label)
+PAV_WC_SPLIT = PAV_GY[1] - T_EXT / 2 - 2.200          # WC clear depth 2.2 m from north wall
+PAV_OPENINGS = [
+    # common room
+    ("y", PAV_GY[1], 4.200, 6.600, 0.0, 2.400, "slide", "glazed sliding doors 2400"),
+    ("y", PAV_GY[0], 3.300, 4.800, 1.500, 2.400, "high", "high-level window"),
+    ("y", PAV_GY[0], 6.000, 7.500, 1.500, 2.400, "high", "high-level window"),
+    ("y", PAV_GY[1], 2.900, 3.900, 0.900, 2.400, "window", ""),
+    ("y", PAV_GY[1], 6.900, 7.900, 0.900, 2.400, "window", ""),
+    # laundry
+    ("y", PAV_GY[1], 9.600, 10.500, 0.0, 2.100, "door", "R"),
+    ("y", PAV_GY[1], 8.700, 9.300, 1.200, 2.400, "window", ""),
+    ("y", PAV_GY[0], 9.000, 10.200, 1.500, 2.400, "high", ""),
+    # accessible WC (door opens OUT onto canopy) + store (door on east wall)
+    ("y", PAV_GY[1], 11.300, 12.200, 0.0, 2.100, "door_out", "L"),
+    ("x", PAV_GX[3], 2.100, 2.900, 0.0, 2.100, "door_out", "S"),
+    ("x", PAV_GX[3], 4.400, 5.000, 1.800, 2.400, "high", ""),
+]
+SEC_OPENINGS = [   # security post: door N, windows W, E, S (all-round watch)
+    ("y", SEC[3] - T_EXT / 2, 16.500, 17.300, 0.0, 2.100, "door", "R"),
+    ("x", SEC[0] + T_EXT / 2, 1.200, 2.400, 0.900, 2.100, "window", ""),
+    ("x", SEC[2] - T_EXT / 2, 1.200, 2.400, 0.900, 2.100, "window", ""),
+    ("y", SEC[1] + T_EXT / 2, 16.000, 17.200, 0.900, 2.100, "window", ""),
+]
+
+# ------------------------------------------------------- SITE WORKS --------
+BWALL_T = 0.225                     # boundary wall (2.1 m on W, N, E; 0.9 m + railing to road)
+BWALL_H, FRONT_H = 2.100, 0.900
+STEP_PROJ = 2 * TREAD               # 3 risers -> 2 goings in front of the plinth edge
+STEPS = [(2.400, 4.200), (13.350, 15.150)]     # x-ranges of veranda steps (south facing)
+LV_REAR = 0.150                     # graded rear strip
+LV_GATE = -0.050                    # forecourt at the gates (falls to road drain)
+
+# paved walks (x0, y0, x1, y1) at courtyard level
+PATHS = [
+    (PED_GATE[0], BWALL_T, PED_GATE[1], PLINTH_Y0 - STEP_PROJ),     # gate -> central steps
+    (PED_GATE[1], BWALL_T, AISLE[0], 6.000),                      # forecourt (security, bikes)
+    (PAV_X0, PAV_GY[2] + COL / 2, PED_GATE[0], 8.100),            # walk along pavilion canopy
+    (STEPS[0][0], 8.100, STEPS[0][1], PLINTH_Y0 - STEP_PROJ),      # walk to west steps
+    (PED_GATE[1], AISLE[3], RAMP_BOT_LANDING[1], RAMP_Y0),        # to ramp foot / accessible bay
+]
+# trees: x, y, canopy radius (m)
+TREES = [
+    (1.05, 16.60, 1.55), (1.05, 20.80, 1.55), (1.05, 9.50, 1.40),     # west: shade end wall
+    (11.10, 9.70, 2.30), (16.70, 8.30, 1.70),                         # courtyard shade
+    (28.95, 12.70, 1.40), (28.95, 16.70, 1.50), (28.95, 20.80, 1.50), # east: shade end wall
+    (4.20, 0.85, 1.05), (8.40, 0.85, 1.05), (11.90, 0.85, 1.05),      # road buffer
+]
+
+# ------------------------------------------------------ CONSTRUCTION -------
+ROOF_T = 0.200          # rafter + purlin + sheet build-up (vertical)
+FOUND_D = -0.900        # underside of strip footing
+FOUND_W, FOUND_T = 0.675, 0.225
+SLAB_T = 0.150          # oversite concrete on hardcore
+RING_BEAM = 0.225       # depth of ring beam under wall plate
+
 
 if __name__ == "__main__":
     for k, v in areas().items():
