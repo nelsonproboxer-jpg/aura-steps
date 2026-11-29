@@ -1,0 +1,257 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>render</title>
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"./node_modules/three/build/three.module.js",
+            "three/addons/":"./node_modules/three/examples/jsm/"}}
+</script></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const Q = new URLSearchParams(location.search);
+const VIEW = Q.get('view') || 'living';
+const W = +(Q.get('w') || 1600), H = +(Q.get('h') || 900);
+const AO_Q = Q.get('ao') !== '0';
+const scene_data = await (await fetch('scene.json')).json();
+const V = scene_data.views[VIEW];
+
+// ------------------------------------------------------------ textures --
+function rng(seed){ let s = seed>>>0 || 1; return () => (s = (s*1664525+1013904223)>>>0)/4294967296; }
+function canvasTex(size, draw, opts={}){
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'); draw(g, size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  return t;
+}
+function noise(g, s, base, amp, n, seed=1, size=2){
+  g.fillStyle = base; g.fillRect(0,0,s,s);
+  const r = rng(seed);
+  for(let i=0;i<n;i++){ const v = (r()-0.5)*amp; g.fillStyle = v>0?`rgba(255,255,255,${v})`:`rgba(0,0,0,${-v})`;
+    g.fillRect(r()*s, r()*s, size*(0.5+r()), size*(0.5+r())); }
+}
+const TX = {};
+TX.tile = canvasTex(1024, (g,s)=>{ const r=rng(4); const n=2, w=s/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){ const v=225+Math.floor(r()*10);
+    g.fillStyle=`rgb(${v},${v-6},${v-15})`; g.fillRect(i*w,j*w,w,w);
+    for(let k=0;k<900;k++){ g.fillStyle=`rgba(${r()<.5?0:255},${r()<.5?0:255},${r()<.5?0:255},0.035)`; g.fillRect(i*w+r()*w,j*w+r()*w,3,3);} }
+  g.strokeStyle='rgba(150,140,125,0.9)'; g.lineWidth=4; for(let i=0;i<=n;i++){ g.beginPath(); g.moveTo(i*w,0); g.lineTo(i*w,s); g.stroke(); g.beginPath(); g.moveTo(0,i*w); g.lineTo(s,i*w); g.stroke(); } });
+TX.paveV = canvasTex(1024, (g,s)=>{ const r=rng(9); const n=2, w=s/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){ const v=r()*14; g.fillStyle=`rgb(${196+v},${170+v},${138+v})`; g.fillRect(i*w,j*w,w,w);}
+  noise(g,s,'rgba(0,0,0,0)',0.06,6000,3,3);
+  g.strokeStyle='rgba(120,100,80,0.8)'; g.lineWidth=5; for(let i=0;i<=n;i++){ g.beginPath(); g.moveTo(i*w,0); g.lineTo(i*w,s); g.stroke(); g.beginPath(); g.moveTo(0,i*w); g.lineTo(s,i*w); g.stroke(); } });
+TX.pave = canvasTex(1024, (g,s)=>{ const r=rng(5); g.fillStyle='#cfcac0'; g.fillRect(0,0,s,s);
+  for(let i=0;i<2;i++)for(let j=0;j<4;j++){ const v=r()*16-8; g.fillStyle=`rgb(${205+v},${200+v},${190+v})`; g.fillRect(i*s/2+(j%2)*s/4,j*s/4,s/2,s/4); }
+  noise(g,s,'rgba(0,0,0,0)',0.07,8000,6,3);
+  g.strokeStyle='rgba(120,115,105,0.7)'; g.lineWidth=4; for(let j=0;j<=4;j++){ g.beginPath(); g.moveTo(0,j*s/4); g.lineTo(s,j*s/4); g.stroke(); }
+  for(let j=0;j<4;j++)for(let i=0;i<=2;i++){ const x=i*s/2+(j%2)*s/4; g.beginPath(); g.moveTo(x,j*s/4); g.lineTo(x,(j+1)*s/4); g.stroke(); } });
+TX.plaster = canvasTex(512, (g,s)=>noise(g,s,'#efeae1',0.05,9000,2,2));
+TX.plasterW = canvasTex(512, (g,s)=>noise(g,s,'#e6d6bb',0.06,9000,8,2));
+TX.grass = canvasTex(1024, (g,s)=>{ g.fillStyle='#86a056'; g.fillRect(0,0,s,s); const r=rng(11);
+  for(let i=0;i<60000;i++){ const v=r(); g.fillStyle=v<.5?`rgba(60,90,30,${0.25*r()})`:`rgba(190,200,120,${0.22*r()})`; g.fillRect(r()*s,r()*s,2,4+r()*5);} });
+TX.earth = canvasTex(512, (g,s)=>noise(g,s,'#b39c7a',0.12,12000,12,3));
+function woodTex(base, dark, seed){ return canvasTex(1024,(g,s)=>{ g.fillStyle=base; g.fillRect(0,0,s,s); const r=rng(seed);
+  for(let i=0;i<220;i++){ const y=r()*s; g.strokeStyle=`rgba(${dark},${0.05+0.12*r()})`; g.lineWidth=1+3*r();
+    g.beginPath(); g.moveTo(0,y); for(let x=0;x<=s;x+=32) g.lineTo(x, y+Math.sin(x*0.01+i)*4*r()); g.stroke(); }
+  for(let i=0;i<5;i++){ g.fillStyle='rgba(0,0,0,0.06)'; g.fillRect(0, i*s/5, s, 3); } }); }
+TX.wood = woodTex('#a8744a','70,40,20',21);
+TX.woodL = woodTex('#c8a67c','110,75,40',22);
+TX.woodD = woodTex('#5e3d27','30,15,5',23);
+TX.screen = canvasTex(512,(g,s)=>{ g.fillStyle='#d9d1c3'; g.fillRect(0,0,s,s);
+  g.globalCompositeOperation='destination-out'; const n=4, w=s/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){ g.beginPath(); g.arc(i*w+w/2,j*w+w/2,w*0.32,0,Math.PI*2); g.fill(); } });
+TX.rug = canvasTex(1024,(g,s)=>{ const cols=['#1f3b63','#c98a2e','#efe6d2','#8b2e22','#1f3b63','#efe6d2'];
+  for(let k=0;k<24;k++){ g.fillStyle=cols[k%cols.length]; g.fillRect(0,k*s/24,s,s/24); }
+  g.fillStyle='rgba(239,230,210,0.9)'; for(let k=0;k<24;k+=3)for(let i=0;i<16;i++){ g.beginPath(); const y=k*s/24+s/48, x=i*s/16+s/32; g.moveTo(x,y-10); g.lineTo(x+12,y); g.lineTo(x,y+10); g.lineTo(x-12,y); g.fill(); }
+  noise(g,s,'rgba(0,0,0,0)',0.1,20000,31,2); });
+TX.art = canvasTex(512,(g,s)=>{ g.fillStyle='#22406e'; g.fillRect(0,0,s,s); g.strokeStyle='#e9e2d0'; g.lineWidth=6;
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){ const x=i*s/4+s/8, y=j*s/4+s/8; g.beginPath(); g.arc(x,y,s/12,0,Math.PI*2); g.stroke(); g.beginPath(); g.moveTo(x-s/10,y); g.lineTo(x+s/10,y); g.stroke(); } });
+TX.wallTile = canvasTex(512,(g,s)=>{ g.fillStyle='#f3f1ec'; g.fillRect(0,0,s,s); g.strokeStyle='#cfcac0'; g.lineWidth=3;
+  for(let i=0;i<=6;i++){ g.beginPath(); g.moveTo(i*s/6,0); g.lineTo(i*s/6,s); g.stroke(); g.beginPath(); g.moveTo(0,i*s/6); g.lineTo(s,i*s/6); g.stroke(); } });
+TX.soffit = canvasTex(512,(g,s)=>{ g.fillStyle='#efece5'; g.fillRect(0,0,s,s); g.fillStyle='rgba(0,0,0,0.08)'; for(let i=0;i<8;i++) g.fillRect(0,i*s/8,s,2); });
+TX.roof = canvasTex(512,(g,s)=>{ g.fillStyle='#9a4a33'; g.fillRect(0,0,s,s); for(let i=0;i<8;i++){ g.fillStyle='rgba(255,255,255,0.12)'; g.fillRect(i*s/8,0,6,s); g.fillStyle='rgba(0,0,0,0.12)'; g.fillRect(i*s/8+6,0,4,s);} });
+TX.fabric = canvasTex(256,(g,s)=>noise(g,s,'#ffffff',0.12,6000,41,1));
+TX.pavers = canvasTex(512,(g,s)=>{ g.fillStyle='#b8b0a3'; g.fillRect(0,0,s,s); const r=rng(51); for(let j=0;j<8;j++)for(let i=0;i<4;i++){ const v=r()*20-10; g.fillStyle=`rgb(${180+v},${172+v},${160+v})`; g.fillRect(i*s/4+(j%2)*s/8+2,j*s/8+2,s/4-4,s/8-4);} });
+
+// ----------------------------------------------------------- materials --
+const MAT = {};
+function std(name, o){ MAT[name] = new THREE.MeshStandardMaterial(Object.assign({roughness:0.85, metalness:0}, o)); MAT[name].userData.uv = o.uv || 1.0; }
+std('plaster', {map:TX.plaster, color:0xffffff, uv:2});
+std('plaster_warm', {map:TX.plasterW, uv:2});
+std('ceiling', {color:0xf6f4ef, roughness:0.9});
+std('floor_tile', {map:TX.tile, roughness:0.35, uv:1.2});
+std('paving_v', {map:TX.paveV, roughness:0.7, uv:0.8});
+std('paving', {map:TX.pave, roughness:0.8, uv:1.2});
+std('pavers', {map:TX.pavers, roughness:0.85, uv:0.8});
+std('grasspave', {map:TX.grass, color:0xd8e0c8, uv:3});
+std('grass', {map:TX.grass, uv:3});
+std('ground_far', {map:TX.earth, uv:4});
+std('plinth', {color:0x8f8a82, roughness:0.6});
+std('concrete', {color:0xc9c4ba, roughness:0.9});
+std('wood', {map:TX.wood, roughness:0.55, uv:1.0});
+std('wood_light', {map:TX.woodL, roughness:0.55, uv:1.0});
+std('wood_dark', {map:TX.woodD, roughness:0.5, uv:1.0});
+std('wood_door', {map:TX.woodD, color:0xc8a080, roughness:0.5});
+std('door_white', {color:0xeeeae2, roughness:0.6});
+std('cabinet', {color:0xe9e3d7, roughness:0.55});
+std('stone', {color:0x3a3836, roughness:0.25});
+std('fridge', {color:0xf2f2f0, roughness:0.3});
+std('steel', {color:0xb8b8b8, roughness:0.3, metalness:0.8});
+std('steel_dark', {color:0x6b6b6b, roughness:0.25, metalness:0.8});
+std('black', {color:0x161616, roughness:0.4});
+std('frame', {color:0x3d3c3a, roughness:0.45, metalness:0.4});
+std('fascia', {color:0xf0ece4});
+std('tile_wall', {map:TX.wallTile, roughness:0.15, uv:0.6});
+std('soffit', {map:TX.soffit, roughness:0.8, uv:1.6, side:THREE.DoubleSide});
+std('roof', {map:TX.roof, roughness:0.6, metalness:0.3, uv:1.6, side:THREE.DoubleSide});
+std('screen', {map:TX.screen, alphaTest:0.5, side:THREE.DoubleSide, uv:0.45});
+std('linen', {map:TX.fabric, color:0xf3efe6, roughness:0.95});
+std('curtain', {map:TX.fabric, color:0xe8dcc4, roughness:0.95, transparent:true, opacity:0.88});
+std('fabric_indigo', {map:TX.fabric, color:0x2b4778});
+std('fabric_terracotta', {map:TX.fabric, color:0xb5603e});
+std('fabric_terracotta2', {map:TX.fabric, color:0xc26a46});
+std('fabric_mustard', {map:TX.fabric, color:0xd4a12f});
+std('fabric_teal', {map:TX.fabric, color:0x2f6e6a});
+std('rug', {map:TX.rug, roughness:1.0, uv:1.4});
+std('art', {map:TX.art, roughness:0.8, uv:0.8});
+std('board', {color:0xb48a5a});
+std('mat', {color:0x8a6d45, roughness:1});
+std('suitcase', {color:0x2d4a6b, roughness:0.5});
+std('basket', {color:0xb58b52});
+std('pot', {color:0xa65a3a, roughness:0.8});
+std('leaf', {color:0x4d7a36, roughness:0.8});
+std('leaf2', {color:0x5e8c3e, roughness:0.8});
+std('leaf3', {color:0x3f6a2e, roughness:0.8});
+std('leaf_far', {color:0x5f7d48, roughness:0.9});
+std('trunk', {color:0x6b5440, roughness:0.9});
+std('lamp', {color:0xfff1d6, emissive:0xffd9a0, emissiveIntensity:1.6});
+std('lamp_shade', {color:0xd9c39a, emissive:0xffc879, emissiveIntensity:0.6});
+std('glass_jar', {color:0xcfe0e6, roughness:0.1, transparent:true, opacity:0.5});
+for (const [k,c] of Object.entries({book1:0x8b2e22, book2:0x1f3b63, book3:0xc98a2e, book4:0x2f6e6a, book5:0xe9e2d0})) std(k,{color:c, roughness:0.7});
+MAT.glass = new THREE.MeshStandardMaterial({color:0xd6e6ee, roughness:0.05, metalness:0.0, transparent:true, opacity:0.14, depthWrite:false});
+MAT.glass_obs = new THREE.MeshStandardMaterial({color:0xe8eef0, roughness:0.4, transparent:true, opacity:0.55});
+
+// ------------------------------------------------------------ geometry --
+// model (x,y,z) -> three (x, z, -y)
+function worldUV(geo, size){
+  geo = geo.index ? geo.toNonIndexed() : geo;
+  geo.computeVertexNormals();
+  const p = geo.attributes.position, n = geo.attributes.normal;
+  const uv = new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i++){
+    const nx=Math.abs(n.getX(i)), ny=Math.abs(n.getY(i)), nz=Math.abs(n.getZ(i));
+    let u,v;
+    if (ny>=nx && ny>=nz){ u=p.getX(i); v=p.getZ(i); }
+    else if (nx>=nz){ u=p.getZ(i); v=p.getY(i); }
+    else { u=p.getX(i); v=p.getY(i); }
+    uv[2*i]=u/size; uv[2*i+1]=v/size;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
+  return geo;
+}
+const scene = new THREE.Scene();
+function addMesh(geo, mname, opts={}){
+  const m = MAT[mname] || MAT.plaster;
+  geo = worldUV(geo, m.userData.uv || 1);
+  const mesh = new THREE.Mesh(geo, m);
+  const noShadow = ['glass','glass_obs','lamp','lamp_shade','ground_far'].includes(mname);
+  mesh.castShadow = !noShadow; mesh.receiveShadow = !['lamp','soffit','ceiling'].includes(mname);
+  scene.add(mesh); return mesh;
+}
+for (const o of scene_data.objects){
+  if (o.kind==='box'){
+    const [a,b,c]=o.min, [d,e,f]=o.max;
+    const g = new THREE.BoxGeometry(d-a, f-c, e-b); g.translate((a+d)/2, (c+f)/2, -(b+e)/2);
+    addMesh(g, o.mat);
+  } else if (o.kind==='rbox'){
+    const g = new THREE.BoxGeometry(o.s[0], o.s[2], o.s[1]);
+    g.rotateY(o.rot*Math.PI/180); g.translate(o.c[0], o.c[2], -o.c[1]); addMesh(g, o.mat);
+  } else if (o.kind==='ext'){
+    const sh = new THREE.Shape(o.shape.map(p=>new THREE.Vector2(p[0],p[1])));
+    for (const hh of o.holes) sh.holes.push(new THREE.Path(hh.map(p=>new THREE.Vector2(p[0],p[1]))));
+    const g = new THREE.ExtrudeGeometry(sh, {depth:o.z1-o.z0, bevelEnabled:false});
+    g.rotateX(-Math.PI/2); g.translate(0, o.z0, 0); addMesh(g, o.mat);
+  } else if (o.kind==='cyl'){
+    const g = new THREE.CylinderGeometry(o.r, o.r, o.z1-o.z0, o.seg||20); g.translate(o.c[0], (o.z0+o.z1)/2, -o.c[1]); addMesh(g, o.mat);
+  } else if (o.kind==='sph'){
+    const g = new THREE.IcosahedronGeometry(o.r, 2); g.scale(1, o.sy||1, 1); g.translate(o.c[0], o.c[2], -o.c[1]); addMesh(g, o.mat);
+  } else if (o.kind==='poly'){
+    const pts = o.pts.map(p=>new THREE.Vector3(p[0], p[2], -p[1]));
+    const pos = []; for(let i=1;i<pts.length-1;i++){ for (const q of [pts[0],pts[i],pts[i+1]]) pos.push(q.x,q.y,q.z); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+    const m = addMesh(g, o.mat);
+  } else if (o.kind==='tree'){
+    const r = rng(o.seed+5), [x,y]=o.c, h=o.h, R=o.r;
+    const far = o.mat==='leaf_far';
+    const g = new THREE.CylinderGeometry(0.06+0.05*R, 0.10+0.07*R, h-R*0.6, 10); g.translate(x,(h-R*0.6)/2,-y); addMesh(g,'trunk');
+    const n = far ? 6 : 26;
+    for(let k=0;k<n;k++){
+      const a=r()*Math.PI*2, d=R*0.75*Math.sqrt(r()), cz=h-R*0.8+ (r()-0.45)*R*0.7;
+      const gg = new THREE.IcosahedronGeometry(R*(far?0.5:0.26+0.16*r()), 1); gg.scale(1,0.75,1);
+      gg.translate(x+d*Math.cos(a), cz, -(y+d*Math.sin(a)));
+      addMesh(gg, far ? 'leaf_far' : ['leaf','leaf2','leaf3'][k%3]);
+    }
+  }
+}
+
+// --------------------------------------------------------------- lights --
+const [sx,sy,sz] = V.sun[0];
+const sunDir = new THREE.Vector3(sx, sz, -sy).normalize();
+const target = new THREE.Vector3(V.eye[0], 0, -V.eye[1]);
+const lowSun = sunDir.y < 0.35;
+const sun = new THREE.DirectionalLight(lowSun ? 0xffd3a0 : 0xfff0d8, +(Q.get('sun')||(lowSun ? 4.2 : 4.0)));
+sun.position.copy(target).addScaledVector(sunDir, 60); sun.target.position.copy(target);
+sun.castShadow = true; sun.shadow.mapSize.set(4096,4096);
+const sc = sun.shadow.camera; sc.left=-22; sc.right=22; sc.top=22; sc.bottom=-22; sc.near=1; sc.far=140;
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xcfe1f2, 0xb89e76, +(Q.get('hemi')||1.25)));
+scene.add(new THREE.AmbientLight(0xffffff, 0.18));
+// soft window light: area lights in each opening of the viewed room, facing inward
+RectAreaLightUniformsLib.init();
+for (const wl of (scene_data.views[VIEW].windows||[])){
+  const [cx,cy,cz,w,hh,nx,ny,inten] = wl;
+  const L = new THREE.RectAreaLight(0xeef4ff, inten, w, hh);
+  L.position.set(cx, cz, -cy); L.lookAt(cx+nx, cz, -(cy+ny)); scene.add(L);
+}
+// sky
+const sky = new Sky(); sky.scale.setScalar(140);
+const u = sky.material.uniforms; u.turbidity.value=7; u.rayleigh.value=1.4; u.mieCoefficient.value=0.004; u.mieDirectionalG.value=0.8;
+u.sunPosition.value.copy(sunDir); scene.add(sky);
+
+// ---------------------------------------------------------------- render --
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(Q.get('exp')||V.exposure||1.0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const aspect = W/H;
+const vfov = 2*Math.atan(Math.tan(V.fov*Math.PI/360)/aspect)*180/Math.PI;
+const cam = new THREE.PerspectiveCamera(vfov, aspect, 0.05, 150);
+cam.position.set(V.eye[0], V.eye[2], -V.eye[1]);
+// level camera (vertical lines stay vertical); vertical framing by lens shift
+cam.lookAt(V.target[0], V.eye[2], -V.target[1]);
+const shift = V.shift || 0;
+if (shift){ cam.setViewOffset(W, H, 0, -shift*H, W, H); }
+if (AO_Q && V.ao !== false){
+  const comp = new EffectComposer(renderer);
+  comp.setSize(W,H);
+  comp.addPass(new RenderPass(scene, cam));
+  const ao = new SSAOPass(scene, cam, W, H);
+  ao.kernelRadius = +(Q.get('kr')||0.45); ao.minDistance = +(Q.get('mind')||0.00004); ao.maxDistance = +(Q.get('maxd')||0.004);
+  comp.addPass(ao); comp.addPass(new OutputPass());
+  comp.render();
+} else {
+  renderer.render(scene, cam);
+}
+window.__done = true;
+</script></body></html>
