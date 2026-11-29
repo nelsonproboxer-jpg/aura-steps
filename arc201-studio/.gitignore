@@ -1,2 +1,5 @@
 preview/
 __pycache__/
+assets/
+out/C-*.pdf
+out/ARC201_full_set_with_case_studies.pdf
