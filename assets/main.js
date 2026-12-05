@@ -108,6 +108,14 @@ const escapeHtml = (s) =>
 const productById = (id) => PRODUCTS.find((p) => p.id === id);
 /* A product's gallery: the `images` array when present, else the single `image`. */
 const productImages = (p) => (Array.isArray(p.images) && p.images.length ? p.images : [p.image]);
+const isSoldOut = (p) => !!(p && p.soldOut);
+// A sold-out piece always reads "Sold out", whatever badge the catalog gives it.
+const badgeFor = (p) => (isSoldOut(p) ? "Sold out" : p.badge || "");
+const badgeHTML = (p) => {
+  const text = badgeFor(p);
+  return text ? `<span class="product-badge${isSoldOut(p) ? " badge-sold-out" : ""}">${text}</span>` : "";
+};
+const cartHasSoldOut = (cart) => cart.some((i) => isSoldOut(productById(i.id)));
 const productImage = (p, eager = false) =>
   `<img src="${p.image}" alt="${p.name} — ${p.style}" ${eager ? "" : 'loading="lazy"'} />`;
 
@@ -226,6 +234,7 @@ function updateCartBadge() {
   if (el) el.textContent = getCart().reduce((s, i) => s + i.qty, 0);
 }
 function addToCart(id, size, qty = 1) {
+  if (isSoldOut(productById(id))) return false;
   const cart = getCart();
   const key = id + "-" + size;
   const existing = cart.find((i) => i.key === key);
@@ -234,6 +243,7 @@ function addToCart(id, size, qty = 1) {
   saveCart(cart);
   var _p = productById(id);
   if (_p) pxTrack("add", unitUsd(_p.price) * qty, [{ id: _p.id, name: _p.name, usd: unitUsd(_p.price), qty: qty }]);
+  return true;
 }
 function cartSubtotal(cart) {
   return cart.reduce((s, i) => s + unitUsd(productById(i.id).price) * i.qty, 0);
@@ -272,9 +282,9 @@ function initReveals() {
 
 function productCardHTML(p) {
   return `
-  <a class="product-card reveal" href="product.html?id=${p.id}">
+  <a class="product-card reveal${isSoldOut(p) ? " is-sold-out" : ""}" href="product.html?id=${p.id}">
     <div class="product-card-image">
-      ${p.badge ? `<span class="product-badge">${p.badge}</span>` : ""}
+      ${badgeHTML(p)}
       ${productImage(p)}
     </div>
     <div class="product-card-body">
@@ -387,7 +397,7 @@ function initProduct() {
 
   function paintShot() {
     pdImage.innerHTML =
-      (p.badge ? `<span class="product-badge">${p.badge}</span>` : "") +
+      badgeHTML(p) +
       `<img src="${shots[shot]}" alt="${escapeHtml(p.name)} — ${escapeHtml(p.style)}, view ${shot + 1} of ${shots.length}" />`;
     $$(".pd-thumb", pdThumbs).forEach((b, i) => {
       b.classList.toggle("active", i === shot);
@@ -449,11 +459,21 @@ function initProduct() {
   });
   $("#qtyDec").addEventListener("click", () => { qty = Math.max(1, qty - 1); $("#qtyVal").textContent = qty; });
   $("#qtyInc").addEventListener("click", () => { qty += 1; $("#qtyVal").textContent = qty; });
-  $("#pdAdd").addEventListener("click", () => {
-    if (!selectedSize) { $("#pdSizeError").hidden = false; return; }
-    addToCart(p.id, selectedSize, qty);
-    toast(`${p.name} (US ${selectedSize}) added to your bag`);
-  });
+  const addBtn = $("#pdAdd");
+  if (isSoldOut(p)) {
+    $$(".size-pill", pills).forEach((b) => { b.disabled = true; });
+    $("#qtyDec").disabled = $("#qtyInc").disabled = true;
+    addBtn.textContent = "Sold out";
+    addBtn.disabled = true;
+    $(".pd-fineprint").innerHTML =
+      `This piece has sold out. Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> and we'll let you know if it returns.`;
+  } else {
+    addBtn.addEventListener("click", () => {
+      if (!selectedSize) { $("#pdSizeError").hidden = false; return; }
+      addToCart(p.id, selectedSize, qty);
+      toast(`${p.name} (US ${selectedSize}) added to your bag`);
+    });
+  }
 
   const related = PRODUCTS.filter((x) => x.category === p.category && x.id !== p.id).slice(0, 4);
   $("#relatedGrid").innerHTML = related.map(productCardHTML).join("");
@@ -478,7 +498,7 @@ function initCart() {
     cart.forEach((item) => {
       const p = productById(item.id);
       const el = document.createElement("div");
-      el.className = "cart-item";
+      el.className = "cart-item" + (isSoldOut(p) ? " is-sold-out" : "");
       el.innerHTML = `
         <a class="cart-item-thumb" href="product.html?id=${p.id}">${productImage(p)}</a>
         <div class="cart-item-info">
@@ -492,6 +512,7 @@ function initCart() {
             </div>
             <span class="cart-item-price" data-usd="${unitUsd(p.price) * item.qty}">${money(unitUsd(p.price) * item.qty)}</span>
           </div>
+          ${isSoldOut(p) ? `<p class="cart-item-gone">Sold out — remove it to continue</p>` : ""}
           <button class="cart-item-remove" data-act="remove">Remove</button>
         </div>`;
       el.querySelector('[data-act="inc"]').addEventListener("click", () => {
@@ -514,6 +535,17 @@ function initCart() {
     if (ship === 0) { delete shipEl.dataset.usd; shipEl.textContent = "Complimentary"; }
     else setPrice(shipEl, ship);
     setPrice($("#sumTotal"), sub + ship);
+
+    const blocked = cartHasSoldOut(cart);
+    const co = $("#cartCheckout");
+    if (co) {
+      co.classList.toggle("btn-disabled", blocked);
+      co.setAttribute("aria-disabled", blocked ? "true" : "false");
+      if (blocked) co.removeAttribute("href");
+      else co.setAttribute("href", "checkout.html");
+    }
+    const note = $("#cartBlocked");
+    if (note) note.hidden = !blocked;
   }
   render();
 }
@@ -525,6 +557,10 @@ function initCheckout() {
   if (!cart.length) {
     $("#checkoutContent").hidden = true;
     $("#checkoutEmpty").hidden = false;
+    return;
+  }
+  if (cartHasSoldOut(cart)) {
+    location.replace("cart.html");
     return;
   }
   const sub = cartSubtotal(cart);

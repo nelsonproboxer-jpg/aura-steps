@@ -642,3 +642,20 @@ img { max-width: 100%; }
 }
 .delivery-fee::before { content: "+"; }
 .delivery-note { font-size: 0.86rem; line-height: 1.55; color: hsl(var(--muted-foreground)); }
+
+/* ---------- Sold out ---------- */
+.product-card.is-sold-out .product-card-image img,
+.cart-item.is-sold-out .cart-item-thumb img { opacity: 0.5; }
+.product-badge.badge-sold-out {
+  color: hsl(var(--muted-foreground)); border-color: hsl(var(--border));
+}
+.btn-disabled, .btn:disabled {
+  opacity: 0.45; pointer-events: none; cursor: not-allowed;
+}
+.size-pill:disabled { opacity: 0.4; cursor: not-allowed; }
+.qty-control button:disabled { opacity: 0.35; cursor: not-allowed; }
+.cart-item-gone, .cart-blocked {
+  font-size: 0.76rem; font-weight: 600; color: hsl(var(--destructive));
+}
+.cart-item-gone { margin-top: 0.35rem; }
+.cart-blocked { margin-top: 0.7rem; text-align: center; }

@@ -8,6 +8,8 @@
      displayed currency (USD/GBP) from the header toggle.
    - featured: true puts the piece in the home "Featured" row.
    - isNew: true puts the piece in the home "New Arrivals" row.
+   - soldOut: true shows a "Sold out" badge and blocks the piece from
+     being added to the bag or checked out. It overrides badge.
    ============================================================ */
 
 /* ---- Worldwide currency & shipping ----
@@ -235,7 +237,7 @@ const PRODUCTS = [
   { id: "f13", name: "Lena", style: "Peach Bow Ballerina", category: "flats", price: 360, badge: null, featured: false, isNew: true, image: "images/flats-13.webp",
     images: ["images/flats-13.webp", "images/flats-13-2.webp", "images/flats-13-3.webp"],
     description: "Petal-pink satin with a double bow at the pointed toe. The ballerina flat, en pointe." },
-  { id: "f14", name: "Camille", style: "Plum Pointed Flat", category: "flats", price: 440, badge: "Only 1 left", featured: false, isNew: true, image: "images/flats-14.webp",
+  { id: "f14", name: "Camille", style: "Plum Pointed Flat", category: "flats", price: 440, badge: null, soldOut: true, featured: false, isNew: true, image: "images/flats-14.webp",
     images: ["images/flats-14.webp", "images/flats-14-2.webp", "images/flats-14-3.webp"],
     description: "Deep plum microsuede with a clean pointed profile. The unexpected neutral that goes with everything." },
   { id: "f16", name: "Gaia", style: "Silver Lace Flat", category: "flats", price: 498, badge: null, featured: false, isNew: false, image: "images/flats-16.webp",
