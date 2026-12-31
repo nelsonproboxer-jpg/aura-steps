@@ -889,6 +889,7 @@ async function payWithCard({ ref, total, cart, shipping }) {
     meta: {
       items: cart.map((i) => { const p = productById(i.id); return `${p.name} US ${i.size} x${i.qty}`; }).join(", "),
       ship_to: `${shipping.address}, ${shipping.city}, ${shipping.state} ${shipping.postal}, ${shipping.country}`,
+      referred_by: getReferral() || "none",
     },
     callback: function (data) {
       if (data && (data.status === "successful" || data.status === "completed")) {
@@ -955,6 +956,7 @@ function sendOrderEmail({ ref, total, cart, shipping, method }) {
     Total_USD: usdTotal,
     Customer_saw: shownTotal,
     Paid_with: method,
+    Referred_by: getReferral() || "none",
     Delivery: shipping.sameDay ? "*** SAME-DAY DELIVERY — dispatch today ***" : "Standard",
     Items: items,
     Customer: `${shipping.firstName} ${shipping.lastName}`,
@@ -1046,6 +1048,22 @@ function initSizeGuide() {
   $("#guideTable").innerHTML = sizeTableHTML();
 }
 
+/* ---------- Creator referrals ----------
+   Links shared by a creator carry ?ref=name. The name is remembered for 30 days
+   and added to the order record, so commission goes to whoever sent the buyer. */
+const REFERRAL_DAYS = 30;
+function captureReferral() {
+  const name = (new URLSearchParams(location.search).get("ref") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 30);
+  if (!name) return;
+  try { localStorage.setItem("aura-ref", JSON.stringify({ name, at: Date.now() })); } catch (e) {}
+}
+function getReferral() {
+  try {
+    const r = JSON.parse(localStorage.getItem("aura-ref") || "null");
+    return r && r.name && Date.now() - r.at < REFERRAL_DAYS * 864e5 ? r.name : "";
+  } catch (e) { return ""; }
+}
+
 /* ---------- Boot ---------- */
 
 /* ---------- Advertising & analytics pixels ---------- */
@@ -1118,6 +1136,7 @@ function pxTrack(kind, valueUsd, items) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  captureReferral();
   initPixels();
   const page = document.body.dataset.page;
   renderChrome(page === "home" ? "index.html" : page + ".html");
